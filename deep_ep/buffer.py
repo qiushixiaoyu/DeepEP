@@ -40,6 +40,7 @@ class Buffer:
                  use_fabric: bool = False,
                  explicitly_destroy: bool = False,
                  enable_shrink: bool = False,
+                 single_batch_overlap: bool = False,
                  comm: Optional["mpi4py.MPI.Comm"] = None) -> None:  # noqa: F821
         """
         Initialize the communication buffer.
@@ -58,6 +59,9 @@ class Buffer:
             allow_mnnvl: whether to allow MNNVL
             use_fabric: whether to use fabric API for memory buffers.
             enable_shrink: whether to enable shrink mode. The enable mode allocates a mask buffer to support masking ranks dynamically.
+            single_batch_overlap: whether to enable single batch overlap mode. When enabled, the low-latency RDMA data
+                buffers will be allocated as single copy instead of double buffers, reducing memory usage. The signaling
+                buffers are kept as double copies for correctness.
             explicitly_destroy: If this flag is set to True, you need to explicitly call `destroy()` to release resources;
                 otherwise, the resources will be released by the destructor.
                 Note: Releasing resources in the destructor may cause Python's exception handling process to hang.
@@ -89,8 +93,9 @@ class Buffer:
         self.low_latency_mode = low_latency_mode
         self.explicitly_destroy = explicitly_destroy
         self.enable_shrink = enable_shrink
+        self.single_batch_overlap = single_batch_overlap
         self.runtime = deep_ep_cpp.Buffer(self.rank, self.group_size, num_nvl_bytes, num_rdma_bytes, low_latency_mode, explicitly_destroy,
-                                          enable_shrink, use_fabric)
+                                          enable_shrink, use_fabric, single_batch_overlap)
 
         # Synchronize device IDs
         local_device_id = self.runtime.get_local_device_id()
@@ -173,7 +178,8 @@ class Buffer:
         return EventOverlap(EventHandle())
 
     @staticmethod
-    def get_low_latency_rdma_size_hint(num_max_dispatch_tokens_per_rank: int, hidden: int, num_ranks: int, num_experts: int) -> int:
+    def get_low_latency_rdma_size_hint(num_max_dispatch_tokens_per_rank: int, hidden: int, num_ranks: int, num_experts: int,
+                                       single_batch_overlap: bool = False) -> int:
         """
         Get a minimum size requirement for the RDMA buffer. The size calculation will be done with BF16.
 
@@ -182,11 +188,13 @@ class Buffer:
             hidden: the hidden dimension of each token.
             num_ranks: the number of EP group ranks.
             num_experts: the number of all experts.
+            single_batch_overlap: whether to enable single batch overlap mode to reduce RDMA buffer size.
 
         Returns:
             size: the RDMA buffer size recommended.
         """
-        return deep_ep_cpp.get_low_latency_rdma_size_hint(num_max_dispatch_tokens_per_rank, hidden, num_ranks, num_experts)
+        return deep_ep_cpp.get_low_latency_rdma_size_hint(num_max_dispatch_tokens_per_rank, hidden, num_ranks, num_experts,
+                                                          single_batch_overlap)
 
     def get_comm_stream(self) -> torch.Stream:
         """

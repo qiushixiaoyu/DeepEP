@@ -58,6 +58,7 @@ private:
     // Low-latency mode buffer
     int low_latency_buffer_idx = 0;
     bool low_latency_mode = false;
+    bool single_batch_overlap = false;
 
     // NVLink Buffer
     int64_t num_nvl_bytes;
@@ -120,7 +121,8 @@ public:
            bool low_latency_mode,
            bool explicitly_destroy,
            bool enable_shrink,
-           bool use_fabric);
+           bool use_fabric,
+           bool single_batch_overlap = false);
 
     ~Buffer() noexcept(false);
 
